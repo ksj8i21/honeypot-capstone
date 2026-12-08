@@ -81,14 +81,17 @@ def get_overview():
         "first_ts": ["2026-10-04T13:53:05+00:00"], "last_ts": ["2026-10-11T13:53:05+00:00"],
     })
 
+
 def get_country_distribution():
     return fetch_data('get_country_distribution', {
         "country_code": ["US", "CN", "KR"], "country": ["United States", "China", "South Korea"],
         "attempts": [1500, 1200, 150],
     })
 
+
 def get_top_auth_attempts():
     return fetch_data('get_top_auth_attempts', {"username": ["root", "admin"], "password": ["1234", "admin"], "attempts": [5000, 3200]})
+
 
 def get_protocol_stats():
     return fetch_data('get_protocol_stats', {
@@ -96,19 +99,23 @@ def get_protocol_stats():
         "avg_commands": [6.8, 2.1], "success_rate": [18.2, 34.7],
     })
 
+
 def get_time_patterns():
     return fetch_data('get_time_patterns', {"day_of_week": ["Monday"], "hour_of_day": [14], "attempts": [500]})
+
 
 def get_hourly_by_protocol():
     return fetch_data('get_hourly_by_protocol', {
         "protocol": ["ssh", "ssh", "telnet", "telnet"], "hour_of_day": [3, 14, 9, 21], "sessions": [700, 500, 400, 350],
     })
 
+
 def get_ai_threat_summary():
     return fetch_data('get_ai_threat_summary', {
         "intent": ["자격증명탈취", "봇넷가담", None], "severity": [4, 3, None],
         "protocol": ["ssh", "telnet", "telnet"], "cnt": [450, 900, 30],
     })
+
 
 def get_ai_patterns(max_rows=200):
     return fetch_data('ai_pattern_stats', {
@@ -125,6 +132,7 @@ MOCK_AUTH = {
     ("telnet", "password"): {"item": ["admin", "1234", "12345", "password", "default", "123456", "support", "root", "pass", "user"], "attempts": [480, 390, 310, 240, 200, 170, 130, 105, 80, 55]},
 }
 
+
 def fetch_auth_rankings(protocol, target_type):
     """
     protocol: 'ssh' 또는 'telnet'
@@ -133,3 +141,18 @@ def fetch_auth_rankings(protocol, target_type):
     rpc_name = 'get_auth_usernames' if target_type == 'username' else 'get_auth_passwords'
     df = fetch_data(rpc_name, MOCK_AUTH[(protocol, target_type)], {"p_protocol": protocol})
     return df.rename(columns={"item": "항목", "attempts": "시도_횟수"})
+
+
+@st.cache_data(ttl=60)
+def get_recent_sessions(limit=20):
+    """관제 메인 화면용 최신 공격 세션 조회 (실패 시 빈 DataFrame 반환)"""
+    if sb:
+        for ts_col in ("start_time", "timestamp", "created_at", "ts"):
+            try:
+                res = sb.table("sessions").select("*").order(ts_col, desc=True).limit(limit).execute()
+                df = pd.DataFrame(res.data)
+                if not df.empty:
+                    return df
+            except Exception:
+                continue
+    return pd.DataFrame()

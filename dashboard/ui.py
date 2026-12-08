@@ -18,6 +18,81 @@ COLOR_TELNET = "#2BA8A0"   # Telnet = 청록
 COLOR_PEAK = "#D64545"     # 최다(피크) = 빨강
 COLOR_NORMAL = "#A3B1C2"   # 일반 막대 = 회색
 
+# 모든 페이지에서 동일하게 유지되는 계층형 사이드바 내비게이션 CSS
+_SIDEBAR_NAV_CSS = """<style>
+/* 최상단 루트 허브: 실시간 보안 관제 단독 강조 카드 */
+[data-testid="stSidebarNav"] ul li:first-child {
+    overflow: visible !important;
+    margin-bottom: 4px !important;
+}
+[data-testid="stSidebarNav"] ul li:first-child a {
+    border-radius: 9px !important;
+    padding: 9px 12px !important;
+    border: 1px solid rgba(63, 94, 140, 0.35) !important;
+    background: rgba(63, 94, 140, 0.09) !important;
+    transition: all 0.15s ease;
+}
+[data-testid="stSidebarNav"] ul li:first-child a:hover {
+    border-color: rgba(63, 94, 140, 0.62) !important;
+    background: rgba(63, 94, 140, 0.14) !important;
+}
+[data-testid="stSidebarNav"] ul li:first-child a[aria-current="page"] {
+    border-color: rgba(63, 94, 140, 0.72) !important;
+    background: rgba(63, 94, 140, 0.17) !important;
+    box-shadow: 0 1px 3px rgba(63, 94, 140, 0.12);
+}
+[data-testid="stSidebarNav"] ul li:first-child a span,
+[data-testid="stSidebarNav"] ul li:first-child a p {
+    font-size: 0 !important;
+}
+[data-testid="stSidebarNav"] ul li:first-child a span::after,
+[data-testid="stSidebarNav"] ul li:first-child a p::after {
+    content: "🛡️ 실시간 보안 관제";
+    font-size: 14px !important;
+    font-weight: 700 !important;
+}
+
+/* 루트 허브와 하위 분석 페이지 사이의 구분 소제목 */
+[data-testid="stSidebarNav"] ul li:first-child::after {
+    content: "세부 위협 분석";
+    display: block;
+    margin: 10px 4px 4px 4px;
+    padding-top: 9px;
+    border-top: 1px solid rgba(128, 128, 128, 0.22);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    opacity: 0.62;
+}
+
+/* 하위 세부 분석 페이지 트리 목록 */
+[data-testid="stSidebarNav"] ul li:not(:first-child) {
+    overflow: visible !important;
+    position: relative;
+    margin-left: 12px !important;
+    padding-left: 10px !important;
+    border-left: 1.5px solid rgba(128, 128, 128, 0.28) !important;
+}
+[data-testid="stSidebarNav"] ul li:not(:first-child)::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 50%;
+    width: 7px;
+    height: 1.5px;
+    background: rgba(128, 128, 128, 0.28);
+}
+[data-testid="stSidebarNav"] ul li:not(:first-child) a {
+    padding: 5px 10px !important;
+    border-radius: 7px !important;
+    font-size: 13.5px !important;
+}
+[data-testid="stSidebarNav"] ul li:not(:first-child) a[aria-current="page"] {
+    background: rgba(63, 94, 140, 0.12) !important;
+    font-weight: 700 !important;
+}
+</style>"""
+
 # 한 화면에 들어오도록 여백을 정리하는 CSS
 # margin-bottom: 제목·카드 아래에 다음 요소와 떨어지는 간격 (값을 키우면 더 벌어짐)
 _CSS = """<style>
@@ -40,8 +115,9 @@ h1,h2,h3,p,li,.hg-title{word-break:keep-all!important;}
 
 
 def configure():
-    """넓은 화면 설정 + 왼쪽 메뉴의 '차트 높이' 슬라이더. 페이지에서 가장 먼저 호출합니다."""
+    """넓은 화면 설정 + 계층형 사이드바 + '차트 높이' 슬라이더. 페이지에서 가장 먼저 호출합니다."""
     st.set_page_config(page_title="허니팟 대시보드", layout="wide")
+    st.markdown(_SIDEBAR_NAV_CSS, unsafe_allow_html=True)
     saved = st.session_state.get("hg_scale", 100)
     st.session_state["hg_scale"] = st.sidebar.slider(
         "차트 높이 (%)", 60, 140, saved, 5,
