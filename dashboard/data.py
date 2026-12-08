@@ -149,8 +149,15 @@ THREAT_COLS = ["ts", "sensor_id", "session_id", "protocol", "src_ip",
 
 @st.cache_data(ttl=600)
 def _threat_patterns() -> pd.DataFrame:
-    res = sb.table("ai_analysis").select("cmd_hash,intent,severity,summary").gte("severity", 3).execute()
-    return pd.DataFrame(res.data, columns=["cmd_hash", "intent", "severity", "summary"])
+    rows, start = [], 0
+    while True:
+        page = (sb.table("ai_analysis").select("cmd_hash,intent,severity,summary")
+                .order("cmd_hash").range(start, start + 999).execute().data)
+        rows += page
+        if len(page) < 1000:
+            break
+        start += 1000
+    return pd.DataFrame(rows, columns=["cmd_hash", "intent", "severity", "summary"])
 
 
 def _threat_sessions(levels: list[int], per_chunk: int, since: str | None = None) -> pd.DataFrame:
@@ -183,17 +190,21 @@ def _threat_sessions(levels: list[int], per_chunk: int, since: str | None = None
 
 
 @st.cache_data(ttl=600)
-def get_threat_mix(n_urgent=8, n_warn=8):
-    """긴급(위험도 4 이상)·경계(3) 세션을 IP 마다 가장 최근 1건씩 골라 최신순으로"""
-    urgent = _threat_sessions([4, 5], max(40, n_urgent * 8)).drop_duplicates("src_ip").head(n_urgent)
-    warn = _threat_sessions([3], max(40, n_warn * 8))
-    warn = warn[~warn["src_ip"].isin(urgent["src_ip"])].drop_duplicates("src_ip").head(n_warn)
-    return pd.concat([urgent, warn]).sort_values("ts", ascending=False).reset_index(drop=True)
+def get_threat_mix(n_urgent=8, n_warn=8, n_low=0):
+    """긴급(위험도 4 이상)·경계(3)·주의(2)·관심(1) 세션을 IP 마다 가장 최근 1건씩 골라 최신순으로.
+    n_low 는 주의·관심 각각의 건수"""
+    picked = pd.DataFrame(columns=THREAT_COLS)
+    for levels, n in (([4, 5], n_urgent), ([3], n_warn), ([2], n_low), ([1], n_low)):
+        if n:
+            df = _threat_sessions(levels, max(40, n * 8))
+            df = df[~df["src_ip"].isin(picked["src_ip"])].drop_duplicates("src_ip").head(n)
+            picked = pd.concat([picked, df]) if len(picked) else df
+    return picked.sort_values("ts", ascending=False).reset_index(drop=True)
 
 
-def get_threats_since(since: str) -> pd.DataFrame:
-    """since(ISO 시각) 뒤에 시작한 위험도 3 이상 세션. 실시간 감시용이라 캐시하지 않음"""
-    return _threat_sessions([3, 4, 5], 200, since)
+def get_threats_since(since: str, level: int = 3) -> pd.DataFrame:
+    """since(ISO 시각) 뒤에 시작한 위험도 level 이상 세션. 실시간 감시용이라 캐시하지 않음"""
+    return _threat_sessions(list(range(level, 6)), 200, since)
 
 
 def get_recent_sessions(limit=24):
