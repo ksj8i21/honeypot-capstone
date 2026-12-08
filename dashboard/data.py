@@ -143,16 +143,65 @@ def fetch_auth_rankings(protocol, target_type):
     return df.rename(columns={"item": "항목", "attempts": "시도_횟수"})
 
 
-@st.cache_data(ttl=60)
-def get_recent_sessions(limit=20):
-    """관제 메인 화면용 최신 공격 세션 조회 (실패 시 빈 DataFrame 반환)"""
+THREAT_COLS = ["ts", "sensor_id", "session_id", "protocol", "src_ip",
+               "severity", "intent", "summary", "country_code", "country"]
+
+
+@st.cache_data(ttl=600)
+def _threat_patterns() -> pd.DataFrame:
+    res = sb.table("ai_analysis").select("cmd_hash,intent,severity,summary").gte("severity", 3).execute()
+    return pd.DataFrame(res.data, columns=["cmd_hash", "intent", "severity", "summary"])
+
+
+def _threat_sessions(levels: list[int], per_chunk: int, since: str | None = None) -> pd.DataFrame:
+    """AI 위험도가 levels 에 드는 명령을 실행한 세션 (최신순, 국가 이름 포함)"""
+    ai = _threat_patterns()
+    ai = ai[ai["severity"].isin(levels)]
+    hashes = ai["cmd_hash"].tolist()
+    rows = []
+    for i in range(0, len(hashes), 40):
+        q = (sb.table("sessions").select("sensor_id,session_id,protocol,src_ip,start_ts,cmd_hash")
+             .in_("cmd_hash", hashes[i:i + 40]))
+        if since:
+            q = q.gt("start_ts", since)
+        rows += q.order("start_ts", desc=True).limit(per_chunk).execute().data
+    if not rows:
+        return pd.DataFrame(columns=THREAT_COLS)
+
+    df = pd.DataFrame(rows).merge(ai, on="cmd_hash")
+    df["ts"] = pd.to_datetime(df["start_ts"], utc=True)
+    df["summary"] = df["summary"].fillna(df["intent"])
+    df["protocol"] = df["protocol"].fillna("-")
+    ips = df["src_ip"].dropna().unique().tolist()
+    geo = []
+    for i in range(0, len(ips), 100):
+        geo += sb.table("geo").select("src_ip,country_code,country").in_("src_ip", ips[i:i + 100]).execute().data
+    df = df.merge(pd.DataFrame(geo, columns=["src_ip", "country_code", "country"]), on="src_ip", how="left")
+    kr = df["country_code"].map(lambda c: COUNTRY_INFO.get(c, {}).get("kr"))
+    df["country"] = kr.fillna(df["country"]).fillna("미확인")
+    return df.sort_values("ts", ascending=False)[THREAT_COLS].reset_index(drop=True)
+
+
+@st.cache_data(ttl=600)
+def get_threat_mix(n_urgent=8, n_warn=8):
+    """긴급(위험도 4 이상)·경계(3) 세션을 IP 마다 가장 최근 1건씩 골라 최신순으로"""
+    urgent = _threat_sessions([4, 5], max(40, n_urgent * 8)).drop_duplicates("src_ip").head(n_urgent)
+    warn = _threat_sessions([3], max(40, n_warn * 8))
+    warn = warn[~warn["src_ip"].isin(urgent["src_ip"])].drop_duplicates("src_ip").head(n_warn)
+    return pd.concat([urgent, warn]).sort_values("ts", ascending=False).reset_index(drop=True)
+
+
+def get_threats_since(since: str) -> pd.DataFrame:
+    """since(ISO 시각) 뒤에 시작한 위험도 3 이상 세션. 실시간 감시용이라 캐시하지 않음"""
+    return _threat_sessions([3, 4, 5], 200, since)
+
+
+def get_recent_sessions(limit=24):
+    """관제 메인 화면 스트림용 실제 위험 세션 (긴급 1/3 · 경계 2/3, 실패 시 빈 DataFrame)"""
     if sb:
-        for ts_col in ("start_time", "timestamp", "created_at", "ts"):
-            try:
-                res = sb.table("sessions").select("*").order(ts_col, desc=True).limit(limit).execute()
-                df = pd.DataFrame(res.data)
-                if not df.empty:
-                    return df
-            except Exception:
-                continue
+        try:
+            return get_threat_mix(limit // 3, limit - limit // 3)
+        except Exception as e:
+            print(f"[get_recent_sessions] 실패: {e}")
+    st.warning("DB에서 최근 위험 세션을 가져오지 못해 예시 IP로 표시합니다.")
     return pd.DataFrame()

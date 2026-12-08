@@ -356,8 +356,8 @@ with h_left:
         f'<div class="soc-top">'
         f'<div><div class="soc-title">🛡️ 허니팟 실시간 보안 관제 센터 (SOC)</div>'
         f'<div class="soc-sub">기준 시점: {last_ts_str} · 56일 실데이터 관제 스냅샷 · 누적 탐지 {total_attacks:,}건 (고유 IP {unique_ips:,}개)</div></div>'
-        f'<div class="soc-badges"><span class="soc-badge live"><span class="soc-dot"></span>허니팟 센서 정상 가동</span>'
-        f'<span class="soc-badge">🔵 Supabase 실시간 연동</span></div>'
+        f'<div class="soc-badges"><span class="soc-badge">센서 수집 종료 (저장 데이터 관제)</span>'
+        f'<span class="soc-badge">🔵 Supabase 연동</span></div>'
         f'</div>',
         unsafe_allow_html=True,
     )
@@ -581,13 +581,11 @@ with col_live:
             ordered_indices = [(start_pos + i) % n_rec for i in range(min(12, n_rec))]
             for seq_i, row_idx in enumerate(ordered_indices):
                 r = recent_df.iloc[row_idx]
-                base_ts = last_ts_kst + pd.Timedelta(seconds=batch_idx * 45)
-                ts_val = (base_ts - pd.Timedelta(seconds=seq_i * 23)).strftime("%H:%M:%S")
-                if batch_idx == 0:
-                    for c_name in ("start_time", "timestamp", "created_at", "ts"):
-                        if c_name in r and pd.notna(r[c_name]):
-                            ts_val = pd.to_datetime(r[c_name], utc=True).tz_convert("Asia/Seoul").strftime("%H:%M:%S")
-                            break
+                ts_val = "-"
+                for c_name in ("start_time", "timestamp", "created_at", "ts"):
+                    if c_name in r and pd.notna(r[c_name]):
+                        ts_val = pd.to_datetime(r[c_name], utc=True).tz_convert("Asia/Seoul").strftime("%m-%d %H:%M")
+                        break
                 proto_val = str(r.get("protocol", "SSH")).upper()
                 country_code = str(r.get("country_code", "")).upper()
                 country_val = COUNTRY_INFO.get(country_code, {}).get("kr", str(r.get("country", "미확인")))
